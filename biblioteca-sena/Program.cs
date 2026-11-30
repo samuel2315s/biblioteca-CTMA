@@ -1,77 +1,23 @@
-﻿
-using BibliotecaSena.Models;
+﻿using BibliotecaSena.Models;
 using BibliotecaSena.Services;
+using BibliotecaSena.Data;
+using BibliotecaSena.Repositories;
+using Microsoft.Data.Sqlite;
 
-// Instancias de los servicios
-LibroService libroService = new LibroService();
-UsuarioService usuarioService = new UsuarioService();
-PrestamoService prestamoService = new PrestamoService();
-
-// Datos de prueba: libros
-Libro libro1 = new Libro(1, "Cien años de soledad",
-    "Gabriel García Márquez", 1967);
-
-Libro libro2 = new Libro(2, "Don Quijote",
-    "Miguel de Cervantes", 1605);
-
-Libro libro3 = new Libro(3, "El Principito",
-    "Antoine de Saint-Exupéry", 1943);
-
-Libro libro4 = new Libro(4, "La Odisea",
-    "Homero", -700);
-
-Libro libro5 = new Libro(5, "Libro de prueba",
-    "Autor de prueba", 2026);
-
-libroService.AgregarLibro(libro1);
-libroService.AgregarLibro(libro2);
-libroService.AgregarLibro(libro3);
-libroService.AgregarLibro(libro4);
-libroService.AgregarLibro(libro5);
-
-// Datos de prueba: usuarios
-Usuario usuario1 = new Usuario(1,
-    "Carlos Pérez", "carlos@gmail.com");
-
-Usuario usuario2 = new Usuario(2,
-    "Ana Gómez", "ana@gmail.com");
-
-Usuario usuario3 = new Usuario(3,
-    "Miguel Torres", "miguel@gmail.com");
-
-Usuario usuario4 = new Usuario(4,
-    "Laura García", "laura@gmail.com");
-
-usuarioService.AgregarUsuario(usuario1);
-usuarioService.AgregarUsuario(usuario2);
-usuarioService.AgregarUsuario(usuario3);
-usuarioService.AgregarUsuario(usuario4);
-
-// Datos de prueba: préstamos
-Prestamo prestamo1 = new Prestamo(
-    1, libro1, usuario1,
-    DateTime.Now.AddDays(-2),
-    DateTime.Now.AddDays(12));
-
-Prestamo prestamo2 = new Prestamo(
-    2, libro2, usuario2,
-    DateTime.Now.AddDays(-20),
-    DateTime.Now.AddDays(-6));
-
-Prestamo prestamo3 = new Prestamo(
-    3, libro3, usuario3,
-    DateTime.Now.AddDays(-7),
-    DateTime.Now.AddDays(7));
-
-prestamoService.AgregarPrestamo(prestamo1);
-prestamoService.AgregarPrestamo(prestamo2);
-prestamoService.AgregarPrestamo(prestamo3);
-
-// Simular devolución
-prestamoService.DevolverPrestamo(3);
-
-// Simular usuario inactivo
-usuarioService.EliminarUsuario(4);
+Database database;
+try
+{
+    database = new Database();
+    database.Initialize();
+}
+catch (Exception ex)
+{
+    Console.WriteLine("Error al iniciar SQLite: " + ex.Message);
+    return;
+}
+LibroService libroService = new LibroService(new LibroRepository(database));
+UsuarioService usuarioService = new UsuarioService(new UsuarioRepository(database));
+PrestamoService prestamoService = new PrestamoService(new PrestamoRepository(database));
 
 string opcion = "";
 
@@ -88,8 +34,10 @@ while (opcion != "0")
     Console.WriteLine("0. Salir");
 
     Console.Write("Seleccione una opción: ");
-    opcion = Console.ReadLine() ?? "";
+    opcion = Console.ReadLine() ?? "0";
 
+    try
+    {
     switch (opcion)
     {
         case "1":
@@ -121,6 +69,19 @@ while (opcion != "0")
             Pausa();
             break;
     }
+    }
+    catch (SqliteException ex) when (ex.SqliteExtendedErrorCode == 2067)
+    {
+        Console.WriteLine("El ISBN o documento ya existe."); Pausa();
+    }
+    catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+    {
+        Console.WriteLine("La operación incumple una restricción de la base de datos."); Pausa();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine("Error: " + ex.Message); Pausa();
+    }
 }
 
 // MENÚ DE LIBROS
@@ -136,6 +97,8 @@ void MenuLibros()
     Console.WriteLine("5. Ordenar por año");
     Console.WriteLine("6. Eliminar libro");
     Console.WriteLine("7. Agregar libro");
+    Console.WriteLine("8. Buscar por ISBN");
+    Console.WriteLine("9. Actualizar libro");
     Console.WriteLine("0. Regresar");
 
     Console.Write("Opción: ");
@@ -194,6 +157,13 @@ void MenuLibros()
             AgregarLibro();
             break;
 
+        case "8":
+            var encontrado = libroService.BuscarPorIsbn(Leer("ISBN"));
+            Console.WriteLine(encontrado?.DetalleCompleto() ?? "Libro no encontrado.");
+            break;
+        case "9":
+            EditarLibro();
+            break;
         case "0":
             return;
 
@@ -208,47 +178,24 @@ void MenuLibros()
 // AGREGAR LIBRO
 void AgregarLibro()
 {
-    Console.Write("ID: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int id) ||
-        id <= 0)
-    {
-        Console.WriteLine("ID inválido.");
-        return;
-    }
-
-    if (libroService.BuscarPorId(id) != null)
-    {
-        Console.WriteLine("El ID ya existe.");
-        return;
-    }
-
-    Console.Write("Título: ");
-    string titulo = Console.ReadLine() ?? "";
-
-    Console.Write("Autor: ");
-    string autor = Console.ReadLine() ?? "";
-
-    Console.Write("Año de publicación: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int anio))
-    {
-        Console.WriteLine("Año inválido.");
-        return;
-    }
-
-    if (string.IsNullOrWhiteSpace(titulo) ||
-        string.IsNullOrWhiteSpace(autor))
-    {
-        Console.WriteLine("Complete todos los campos.");
-        return;
-    }
-
-    Libro libro = new Libro(id, titulo, autor, anio);
-
+    var libro = new Libro();
+    LeerLibro(libro);
     libroService.AgregarLibro(libro);
-
-    Console.WriteLine("Libro agregado correctamente.");
+    Console.WriteLine($"Libro agregado. ID: {libro.Id}");
+}
+void LeerLibro(Libro libro)
+{
+    libro.Isbn = Leer("ISBN");
+    libro.Titulo = Leer("Título");
+    libro.Autor = Leer("Autor");
+    libro.AnioPublicacion = LeerEntero("Año");
+}
+void EditarLibro()
+{
+    var libro = libroService.BuscarPorId(LeerEntero("ID"));
+    if (libro == null) { Console.WriteLine("Libro no encontrado."); return; }
+    LeerLibro(libro);
+    Console.WriteLine(libroService.ActualizarLibro(libro) ? "Libro actualizado." : "No se pudo actualizar.");
 }
 
 // MOSTRAR LIBROS
@@ -278,6 +225,9 @@ void MenuUsuarios()
     Console.WriteLine("3. Ordenar por nombre");
     Console.WriteLine("4. Desactivar usuario");
     Console.WriteLine("5. Agregar usuario");
+    Console.WriteLine("6. Buscar por documento");
+    Console.WriteLine("7. Actualizar usuario");
+    Console.WriteLine("8. Eliminar usuario definitivamente");
     Console.WriteLine("0. Regresar");
 
     Console.Write("Opción: ");
@@ -324,6 +274,16 @@ void MenuUsuarios()
             AgregarUsuario();
             break;
 
+        case "6":
+            var encontrado = usuarioService.BuscarPorDocumento(Leer("Documento"));
+            Console.WriteLine(encontrado?.DetalleCompleto() ?? "Usuario no encontrado.");
+            break;
+        case "7":
+            EditarUsuario();
+            break;
+        case "8":
+            Console.WriteLine(usuarioService.EliminarDefinitivamente(LeerEntero("ID")) ? "Usuario eliminado." : "No se pudo eliminar (puede tener préstamos).");
+            break;
         case "0":
             return;
 
@@ -338,39 +298,23 @@ void MenuUsuarios()
 // AGREGAR USUARIO
 void AgregarUsuario()
 {
-    Console.Write("ID: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int id) ||
-        id <= 0)
-    {
-        Console.WriteLine("ID inválido.");
-        return;
-    }
-
-    if (usuarioService.BuscarPorId(id) != null)
-    {
-        Console.WriteLine("El ID ya existe.");
-        return;
-    }
-
-    Console.Write("Nombre: ");
-    string nombre = Console.ReadLine() ?? "";
-
-    Console.Write("Contacto: ");
-    string contacto = Console.ReadLine() ?? "";
-
-    if (string.IsNullOrWhiteSpace(nombre) ||
-        string.IsNullOrWhiteSpace(contacto))
-    {
-        Console.WriteLine("Complete todos los campos.");
-        return;
-    }
-
-    Usuario usuario = new Usuario(id, nombre, contacto);
-
+    var usuario = new Usuario();
+    LeerUsuario(usuario);
     usuarioService.AgregarUsuario(usuario);
-
-    Console.WriteLine("Usuario agregado correctamente.");
+    Console.WriteLine($"Usuario agregado. ID: {usuario.Id}");
+}
+void LeerUsuario(Usuario usuario)
+{
+    usuario.Documento = Leer("Documento");
+    usuario.Nombre = Leer("Nombre");
+    usuario.Contacto = Leer("Contacto");
+}
+void EditarUsuario()
+{
+    var usuario = usuarioService.BuscarPorId(LeerEntero("ID"));
+    if (usuario == null) { Console.WriteLine("Usuario no encontrado."); return; }
+    LeerUsuario(usuario);
+    Console.WriteLine(usuarioService.ActualizarUsuario(usuario) ? "Usuario actualizado." : "No se pudo actualizar.");
 }
 
 // MOSTRAR USUARIOS
@@ -402,6 +346,7 @@ void MenuPrestamos()
     Console.WriteLine("5. Registrar devolución");
     Console.WriteLine("6. Eliminar préstamo devuelto");
     Console.WriteLine("7. Agregar préstamo");
+    Console.WriteLine("8. Actualizar plazo del préstamo");
     Console.WriteLine("0. Regresar");
 
     Console.Write("Opción: ");
@@ -498,6 +443,9 @@ void MenuPrestamos()
             AgregarPrestamo();
             break;
 
+        case "8":
+            EditarPrestamo();
+            break;
         case "0":
             return;
 
@@ -512,56 +460,20 @@ void MenuPrestamos()
 // AGREGAR PRÉSTAMO
 void AgregarPrestamo()
 {
-    Console.Write("ID del préstamo: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int id) ||
-        id <= 0)
-    {
-        Console.WriteLine("ID inválido.");
-        return;
-    }
-
-    if (prestamoService.BuscarPorId(id) != null)
-    {
-        Console.WriteLine("El ID ya existe.");
-        return;
-    }
-
-    Console.Write("ID del libro: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int idLibro))
-    {
-        Console.WriteLine("ID inválido.");
-        return;
-    }
-
-    Console.Write("ID del usuario: ");
-
-    if (!int.TryParse(Console.ReadLine(), out int idUsuario))
-    {
-        Console.WriteLine("ID inválido.");
-        return;
-    }
-
-    Libro? libro = libroService.BuscarPorId(idLibro);
-
-    Usuario? usuario = usuarioService.BuscarPorId(idUsuario);
-
-    if (libro == null || usuario == null)
-    {
-        Console.WriteLine("Libro o usuario no encontrado.");
-        return;
-    }
-
-    Prestamo prestamo = new Prestamo(
-        id, libro, usuario,
-        DateTime.Now,
-        DateTime.Now.AddDays(14));
-
-    if (prestamoService.AgregarPrestamo(prestamo))
-        Console.WriteLine("Préstamo agregado correctamente.");
-    else
-        Console.WriteLine("Libro no disponible o usuario inactivo.");
+    var libro = libroService.BuscarPorId(LeerEntero("ID del libro"));
+    var usuario = usuarioService.BuscarPorId(LeerEntero("ID del usuario"));
+    if (libro == null || usuario == null) { Console.WriteLine("Libro o usuario no encontrado."); return; }
+    var ahora = DateTime.Now;
+    var prestamo = new Prestamo(0, libro, usuario, ahora, ahora.AddDays(14));
+    prestamoService.AgregarPrestamo(prestamo);
+    Console.WriteLine($"Préstamo registrado. ID: {prestamo.Id}");
+}
+void EditarPrestamo()
+{
+    var prestamo = prestamoService.BuscarPorId(LeerEntero("ID del préstamo"));
+    if (prestamo == null) { Console.WriteLine("Préstamo no encontrado."); return; }
+    prestamo.FechaVencimiento = prestamo.FechaPrestamo.AddDays(LeerEntero("Días de plazo desde el inicio"));
+    Console.WriteLine(prestamoService.ActualizarPrestamo(prestamo) ? "Plazo actualizado." : "No se pudo actualizar.");
 }
 
 // MOSTRAR PRÉSTAMOS
@@ -629,55 +541,22 @@ void MostrarEstadisticas()
 // COMPARACIÓN ARRAY VS LIST
 void CompararArrayList()
 {
-    Console.Clear();
-
-    Console.WriteLine("===== ARRAY VS LIST =====");
-
-    // Array: tamaño fijo
-    Libro[] arrayLibros = new Libro[2];
-
-    arrayLibros[0] = libro1;
-    arrayLibros[1] = libro2;
-
-    Console.WriteLine("\nARRAY:");
-
-    foreach (Libro libro in arrayLibros)
-    {
-        Console.WriteLine(libro.Titulo);
-    }
-
-    Console.WriteLine("Cantidad: " + arrayLibros.Length);
-
-    // List: tamaño dinámico
-    List<Libro> listaLibros = new List<Libro>();
-
-    listaLibros.Add(libro1);
-    listaLibros.Add(libro2);
-    listaLibros.Add(libro3);
-
-    Console.WriteLine("\nLIST:");
-
-    foreach (Libro libro in listaLibros)
-    {
-        Console.WriteLine(libro.Titulo);
-    }
-
-    Console.WriteLine("Cantidad: " + listaLibros.Count);
-
-    // Eliminar un elemento de la lista
-    listaLibros.Remove(libro3);
-
-    Console.WriteLine("Cantidad después de eliminar: " +
-        listaLibros.Count);
-
-    Console.WriteLine("\nDIFERENCIA:");
-
-    Console.WriteLine("Array: tiene un tamaño fijo.");
-    Console.WriteLine("List: tiene un tamaño dinámico.");
-    Console.WriteLine("List permite agregar y eliminar elementos.");
-    Console.WriteLine("Array utiliza Length y List utiliza Count.");
-
+    var lista = libroService.ObtenerTodos();
+    Libro[] arreglo = lista.ToArray();
+    Console.WriteLine("Array: tamaño fijo. Cantidad: " + arreglo.Length);
+    Console.WriteLine("List: tamaño dinámico. Cantidad: " + lista.Count);
     Pausa();
+}
+string Leer(string campo)
+{
+    Console.Write(campo + ": ");
+    return (Console.ReadLine() ?? "").Trim();
+}
+int LeerEntero(string campo)
+{
+    if (!int.TryParse(Leer(campo), out int numero) || numero <= 0)
+        throw new ArgumentException(campo + " debe ser un entero positivo.");
+    return numero;
 }
 
 // PAUSA
