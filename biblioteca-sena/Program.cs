@@ -12,7 +12,7 @@ try
 }
 catch (Exception ex)
 {
-    Console.WriteLine("Error al iniciar SQLite: " + ex.Message);
+    Console.WriteLine("Error al iniciar sqlite: " + ex.Message);
     return;
 }
 LibroService libroService = new LibroService(new LibroRepository(database));
