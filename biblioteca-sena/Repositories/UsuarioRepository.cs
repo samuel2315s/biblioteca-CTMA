@@ -1,111 +1,61 @@
 using BibliotecaSena.Models;
+using BibliotecaSena.Data;
 using Microsoft.Data.Sqlite;
-
 namespace BibliotecaSena.Repositories;
-
 public class UsuarioRepository : IUsuarioRepository
 {
-    private readonly string _connectionString;
-
-    public UsuarioRepository(string connectionString)
+    private readonly Database _database;
+    public UsuarioRepository(Database database) { _database = database; }
+    public long Crear(Usuario entidad)
     {
-        _connectionString = connectionString;
-    }
-
-    public long Crear(Usuario usuario)
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
+        using var connection = _database.GetConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO usuarios (documento, nombre, contacto, activo)
-            VALUES ($documento, $nombre, $contacto, $activo)
-            RETURNING id;
-            """;
-
-        command.Parameters.AddWithValue("$documento", usuario.Documento);
-        command.Parameters.AddWithValue("$nombre", usuario.Nombre);
-        command.Parameters.AddWithValue("$contacto", usuario.Contacto);
-        command.Parameters.AddWithValue("$activo", usuario.Activo ? 1 : 0);
-
-        var result = command.ExecuteScalar();
-        return result is long id ? id : Convert.ToInt64(result);
+        command.CommandText = "INSERT INTO usuarios (documento, nombre, contacto, activo) VALUES ($documento, $nombre, $contacto, $activo) RETURNING id";
+        command.Parameters.AddWithValue("$documento", entidad.Documento);
+        command.Parameters.AddWithValue("$nombre", entidad.Nombre);
+        command.Parameters.AddWithValue("$contacto", entidad.Contacto);
+        command.Parameters.AddWithValue("$activo", entidad.Activo ? 1 : 0);
+        return Convert.ToInt64(command.ExecuteScalar());
     }
-
     public IReadOnlyList<Usuario> ObtenerTodos()
     {
-        var usuarios = new List<Usuario>();
-
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
+        using var connection = _database.GetConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, documento, nombre, contacto, activo FROM usuarios;";
-
+        command.CommandText = "SELECT id, documento, nombre, contacto, activo FROM usuarios";
         using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            usuarios.Add(MapearUsuario(reader));
-        }
-
-        return usuarios;
+        var resultado = new List<Usuario>();
+        while (reader.Read()) resultado.Add(MapearUsuario(reader));
+        return resultado;
     }
-
     public Usuario? ObtenerPorId(long id)
     {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
+        using var connection = _database.GetConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT id, documento, nombre, contacto, activo
-            FROM usuarios
-            WHERE id = $id;
-            """;
-
+        command.CommandText = "SELECT id, documento, nombre, contacto, activo FROM usuarios WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
-
         using var reader = command.ExecuteReader();
         return reader.Read() ? MapearUsuario(reader) : null;
     }
-
-    public bool Actualizar(Usuario usuario)
+    public bool Actualizar(Usuario entidad)
     {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
+        using var connection = _database.GetConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            UPDATE usuarios
-            SET documento = $documento,
-                nombre = $nombre,
-                contacto = $contacto,
-                activo = $activo
-            WHERE id = $id;
-            """;
-
-        command.Parameters.AddWithValue("$id", usuario.Id);
-        command.Parameters.AddWithValue("$documento", usuario.Documento);
-        command.Parameters.AddWithValue("$nombre", usuario.Nombre);
-        command.Parameters.AddWithValue("$contacto", usuario.Contacto);
-        command.Parameters.AddWithValue("$activo", usuario.Activo ? 1 : 0);
-
+        command.CommandText = "UPDATE usuarios SET documento = $documento, nombre = $nombre, contacto = $contacto, activo = $activo WHERE id = $id";
+        command.Parameters.AddWithValue("$id", entidad.Id);
+        command.Parameters.AddWithValue("$documento", entidad.Documento);
+        command.Parameters.AddWithValue("$nombre", entidad.Nombre);
+        command.Parameters.AddWithValue("$contacto", entidad.Contacto);
+        command.Parameters.AddWithValue("$activo", entidad.Activo ? 1 : 0);
         return command.ExecuteNonQuery() > 0;
     }
-
     public bool Eliminar(long id)
     {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
+        using var connection = _database.GetConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM usuarios WHERE id = $id;";
+        command.CommandText = "DELETE FROM usuarios WHERE id = $id AND NOT EXISTS (SELECT 1 FROM prestamos WHERE usuario_id = $id)";
         command.Parameters.AddWithValue("$id", id);
-
         return command.ExecuteNonQuery() > 0;
     }
-
     private Usuario MapearUsuario(SqliteDataReader reader)
     {
         return new Usuario
