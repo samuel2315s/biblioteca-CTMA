@@ -9,13 +9,15 @@ public class Libro
     public int AnioPublicacion { get; set; }
     public bool Disponible { get; set; }
 
+    public string Isbn { get; set; } = "";
+
     public Libro()
     {
         Titulo = "";
         Autor = "";
         Disponible = true;
     }
-
+    
     public Libro(int id, string titulo, string autor,
                  int anioPublicacion)
     {
@@ -37,7 +39,9 @@ public class Libro
                $"Título: {Titulo}\n" +
                $"Autor: {Autor}\n" +
                $"Año: {AnioPublicacion}\n" +
+               $"ISBN: {Isbn}\n" +
                $"Disponible: {Disponible}";
+               
     }
 
     public override string ToString()

@@ -7,6 +7,7 @@ public class Usuario
     public string Nombre { get; set; }
     public string Contacto { get; set; }
     public bool Activo { get; set; }
+    public string Documento { get; set; } = "";
 
     public Usuario()
     {
@@ -33,6 +34,7 @@ public class Usuario
         return $"ID: {Id}\n" +
                $"Nombre: {Nombre}\n" +
                $"Contacto: {Contacto}\n" +
+               $"Documento: {Documento}\n" +
                $"Activo: {Activo}";
     }
 
