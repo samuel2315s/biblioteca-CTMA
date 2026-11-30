@@ -1,156 +1,196 @@
-
 using BibliotecaSena.Models;
+using BibliotecaSena.Repositories;
 
 namespace BibliotecaSena.Services;
 
 public class PrestamoService
 {
-    private List<Prestamo> prestamos = new List<Prestamo>();
+    private readonly IPrestamoRepository _prestamoRepositorio;
+    private readonly ILibroRepository? _libroRepositorio;
+    private readonly IUsuarioRepository? _usuarioRepositorio;
 
-    // Agregar préstamo
-    public bool AgregarPrestamo(Prestamo prestamo)
+    public PrestamoService(
+        IPrestamoRepository prestamoRepositorio,
+        ILibroRepository? libroRepositorio = null,
+        IUsuarioRepository? usuarioRepositorio = null)
     {
-        if (!prestamo.Libro.Disponible ||
-            !prestamo.Usuario.Activo)
+        _prestamoRepositorio = prestamoRepositorio;
+        _libroRepositorio = libroRepositorio;
+        _usuarioRepositorio = usuarioRepositorio;
+    }
+
+    public Prestamo RegistrarPrestamo(
+        Libro libro,
+        Usuario usuario,
+        DateTime fechaPrestamo,
+        DateTime fechaVencimiento)
+    {
+        ArgumentNullException.ThrowIfNull(libro);
+        ArgumentNullException.ThrowIfNull(usuario);
+
+        if (fechaVencimiento < fechaPrestamo)
+        {
+            throw new ArgumentException(
+                "La fecha de vencimiento no puede ser anterior a la fecha de préstamo.");
+        }
+
+        Libro libroActual = _libroRepositorio?.ObtenerPorId(libro.Id) ?? libro;
+        Usuario usuarioActual = _usuarioRepositorio?.ObtenerPorId(usuario.Id) ?? usuario;
+
+        if (!libroActual.Disponible)
+        {
+            throw new InvalidOperationException("El libro no está disponible para préstamo.");
+        }
+
+        if (!usuarioActual.Activo)
+        {
+            throw new InvalidOperationException("El usuario no está activo.");
+        }
+
+        var prestamo = new Prestamo(
+            id: 0,
+            libro: libroActual,
+            usuario: usuarioActual,
+            fechaPrestamo: fechaPrestamo,
+            fechaVencimiento: fechaVencimiento)
+        {
+            Estado = DateTime.Now > fechaVencimiento
+                ? EstadoPrestamo.Vencido
+                : EstadoPrestamo.Activo
+        };
+
+        prestamo.Id = checked((int)_prestamoRepositorio.Crear(prestamo));
+
+        if (_libroRepositorio is not null && libroActual.Id > 0)
+        {
+            libroActual.Disponible = false;
+            _libroRepositorio.Actualizar(libroActual);
+        }
+
+        return prestamo;
+    }
+
+    public bool RegistrarDevolucion(int prestamoId, DateTime? fechaDevolucion = null)
+    {
+        Prestamo? prestamo = _prestamoRepositorio.ObtenerPorId(prestamoId);
+        if (prestamo is null || prestamo.FechaDevolucion.HasValue)
         {
             return false;
         }
 
-        prestamo.Libro.Disponible = false;
-        prestamos.Add(prestamo);
+        DateTime fechaReal = fechaDevolucion ?? DateTime.Now;
+        prestamo.FechaDevolucion = fechaReal;
+        prestamo.Estado = fechaReal > prestamo.FechaVencimiento
+            ? EstadoPrestamo.Devuelto
+            : EstadoPrestamo.Devuelto;
 
-        ActualizarEstados();
+        bool actualizado = _prestamoRepositorio.Actualizar(prestamo);
 
-        return true;
-    }
-
-    // Eliminar préstamo
-    public bool EliminarPrestamo(int id)
-    {
-        Prestamo? prestamo = BuscarPorId(id);
-
-        if (prestamo != null &&
-            prestamo.Estado == EstadoPrestamo.Devuelto)
+        if (actualizado && _libroRepositorio is not null && prestamo.Libro.Id > 0)
         {
-            prestamos.Remove(prestamo);
-            return true;
+            Libro? libro = _libroRepositorio.ObtenerPorId(prestamo.Libro.Id);
+            if (libro is not null)
+            {
+                libro.Disponible = true;
+                _libroRepositorio.Actualizar(libro);
+            }
         }
 
-        return false;
+        return actualizado;
     }
 
-    // Obtener todos los préstamos
+    public bool ActualizarEstado(int prestamoId, EstadoPrestamo nuevoEstado)
+    {
+        Prestamo? prestamo = _prestamoRepositorio.ObtenerPorId(prestamoId);
+        if (prestamo is null)
+        {
+            return false;
+        }
+
+        prestamo.Estado = nuevoEstado;
+        return _prestamoRepositorio.Actualizar(prestamo);
+    }
+
     public List<Prestamo> ObtenerTodos()
     {
-        ActualizarEstados();
-
-        return new List<Prestamo>(prestamos);
+        return _prestamoRepositorio.ObtenerTodos()
+            .Select(SincronizarEstado)
+            .ToList();
     }
 
-    // Buscar por ID
     public Prestamo? BuscarPorId(int id)
     {
-        ActualizarEstados();
-
-        return prestamos.Find(p => p.Id == id);
+        Prestamo? prestamo = _prestamoRepositorio.ObtenerPorId(id);
+        return prestamo is null ? null : SincronizarEstado(prestamo);
     }
 
-    // Buscar por estado
     public List<Prestamo> BuscarPorEstado(EstadoPrestamo estado)
     {
-        ActualizarEstados();
-
-        return prestamos.FindAll(p => p.Estado == estado);
+        return ObtenerTodos()
+            .Where(p => p.Estado == estado)
+            .ToList();
     }
 
-    // Ordenar por fecha de vencimiento
-    public List<Prestamo> OrdenarPorFechaLimite()
+    public List<Prestamo> BuscarPorUsuario(int usuarioId)
     {
-        ActualizarEstados();
-
-        return prestamos.OrderBy(p =>
-            p.FechaVencimiento).ToList();
+        return ObtenerTodos()
+            .Where(p => p.Usuario.Id == usuarioId)
+            .ToList();
     }
 
-    // Registrar devolución
-    public bool DevolverPrestamo(int id)
+    public List<Prestamo> BuscarPorLibro(int libroId)
     {
-        Prestamo? prestamo = BuscarPorId(id);
+        return ObtenerTodos()
+            .Where(p => p.Libro.Id == libroId)
+            .ToList();
+    }
 
-        if (prestamo != null &&
-            prestamo.Estado != EstadoPrestamo.Devuelto)
+    public List<Prestamo> ObtenerVencidos()
+    {
+        return ObtenerTodos()
+            .Where(p => p.EstaVencido() || p.Estado == EstadoPrestamo.Vencido)
+            .ToList();
+    }
+
+    public List<Prestamo> OrdenarPorFechaPrestamo()
+    {
+        return ObtenerTodos()
+            .OrderByDescending(p => p.FechaPrestamo)
+            .ToList();
+    }
+
+    public List<Prestamo> OrdenarPorFechaVencimiento()
+    {
+        return ObtenerTodos()
+            .OrderBy(p => p.FechaVencimiento)
+            .ToList();
+    }
+
+    public int TotalPrestamos()
+    {
+        return _prestamoRepositorio.ObtenerTodos().Count;
+    }
+
+    public int PrestamosActivos()
+    {
+        return _prestamoRepositorio.ContarActivos();
+    }
+
+    public int PrestamosVencidos()
+    {
+        return ObtenerVencidos().Count;
+    }
+
+    private Prestamo SincronizarEstado(Prestamo prestamo)
+    {
+        if (!prestamo.FechaDevolucion.HasValue &&
+            prestamo.EstaVencido() &&
+            prestamo.Estado != EstadoPrestamo.Vencido)
         {
-            prestamo.FechaDevolucion = DateTime.Now;
-            prestamo.Estado = EstadoPrestamo.Devuelto;
-            prestamo.Libro.Disponible = true;
-
-            return true;
+            prestamo.Estado = EstadoPrestamo.Vencido;
+            _prestamoRepositorio.Actualizar(prestamo);
         }
 
-        return false;
+        return prestamo;
     }
-
-    // Actualizar estados
-    private void ActualizarEstados()
-    {
-        foreach (Prestamo prestamo in prestamos)
-        {
-            if (prestamo.FechaDevolucion != null)
-            {
-                prestamo.Estado = EstadoPrestamo.Devuelto;
-            }
-            else if (prestamo.EstaVencido())
-            {
-                prestamo.Estado = EstadoPrestamo.Vencido;
-            }
-            else
-            {
-                prestamo.Estado = EstadoPrestamo.Activo;
-            }
-        }
-    }
-    // Total de préstamos
-public int TotalPrestamos()
-{
-    return prestamos.Count;
-}
-
-// Préstamos activos
-public int PrestamosActivos()
-{
-    ActualizarEstados();
-
-    return prestamos.Count(p =>
-        p.Estado == EstadoPrestamo.Activo);
-}
-
-// Préstamos vencidos
-public int PrestamosVencidos()
-{
-    ActualizarEstados();
-
-    return prestamos.Count(p =>
-        p.Estado == EstadoPrestamo.Vencido);
-}
-
-// Préstamos devueltos
-public int PrestamosDevueltos()
-{
-    ActualizarEstados();
-
-    return prestamos.Count(p =>
-        p.Estado == EstadoPrestamo.Devuelto);
-}
-
-// Promedio de días de préstamo
-public double PromedioDiasPrestamo()
-{
-    if (prestamos.Count == 0)
-    {
-        return 0;
-    }
-
-    return prestamos.Average(p =>
-        p.DiasTranscurridos());
-}
 }

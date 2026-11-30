@@ -1,72 +1,105 @@
-
 using BibliotecaSena.Models;
+using BibliotecaSena.Repositories;
 
 namespace BibliotecaSena.Services;
 
 public class UsuarioService
 {
-    private List<Usuario> usuarios = new List<Usuario>();
+    private readonly IUsuarioRepository _repositorio;
 
-    // Agregar usuario
-    public void AgregarUsuario(Usuario usuario)
+    public UsuarioService(IUsuarioRepository repositorio)
     {
-        usuarios.Add(usuario);
+        _repositorio = repositorio;
     }
 
-    // Eliminación simulada
-    public bool EliminarUsuario(int id)
+    public void RegistrarUsuario(Usuario usuario)
     {
-        Usuario? usuario = usuarios.Find(u => u.Id == id);
+        ValidarUsuario(usuario);
+        usuario.Id = checked((int)_repositorio.Crear(usuario));
+    }
 
-        if (usuario != null && usuario.Activo)
+    public bool ActualizarUsuario(Usuario usuario)
+    {
+        ValidarUsuario(usuario);
+        return _repositorio.Actualizar(usuario);
+    }
+
+    public bool DesactivarUsuario(int id)
+    {
+        Usuario? usuario = _repositorio.ObtenerPorId(id);
+        if (usuario is null)
         {
-            usuario.Activo = false;
-            return true;
+            return false;
         }
 
-        return false;
+        usuario.Activo = false;
+        return _repositorio.Actualizar(usuario);
     }
 
-    // Obtener todos los usuarios
+    public bool EliminarUsuario(int id)
+    {
+        return DesactivarUsuario(id);
+    }
+
     public List<Usuario> ObtenerTodos()
     {
-        return new List<Usuario>(usuarios);
+        return _repositorio.ObtenerTodos().ToList();
     }
 
-    // Buscar por ID
+    public List<Usuario> ObtenerActivos()
+    {
+        return _repositorio.ObtenerTodos()
+            .Where(u => u.Activo)
+            .ToList();
+    }
+
     public Usuario? BuscarPorId(int id)
     {
-        return usuarios.Find(u => u.Id == id);
+        return _repositorio.ObtenerPorId(id);
     }
 
-    // Buscar por nombre
+    public Usuario? BuscarPorDocumento(string documento)
+    {
+        if (string.IsNullOrWhiteSpace(documento))
+        {
+            return null;
+        }
+
+        return _repositorio.ObtenerTodos()
+            .FirstOrDefault(u => u.Documento.Equals(
+                documento.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     public List<Usuario> BuscarPorNombre(string nombre)
     {
-        return usuarios.FindAll(u =>
-            u.Nombre.Contains(nombre,
-            StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(nombre))
+        {
+            return new List<Usuario>();
+        }
+
+        return _repositorio.ObtenerTodos()
+            .Where(u => u.Nombre.Contains(
+                nombre, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
-    // Ordenar por nombre
-    public List<Usuario> OrdenarPorNombre()
+    public int TotalUsuarios()
     {
-        return usuarios.OrderBy(u => u.Nombre).ToList();
+        return _repositorio.ObtenerTodos().Count;
     }
-    // Total de usuarios
-public int TotalUsuarios()
-{
-    return usuarios.Count;
-}
 
-// Usuarios activos
-public int UsuariosActivos()
-{
-    return usuarios.Count(u => u.Activo);
-}
+    public int UsuariosActivos()
+    {
+        return _repositorio.ObtenerTodos().Count(u => u.Activo);
+    }
 
-// Usuarios inactivos
-public int UsuariosInactivos()
-{
-    return usuarios.Count(u => !u.Activo);
-}
+    private static void ValidarUsuario(Usuario usuario)
+    {
+        if (string.IsNullOrWhiteSpace(usuario.Documento) ||
+            string.IsNullOrWhiteSpace(usuario.Nombre) ||
+            string.IsNullOrWhiteSpace(usuario.Contacto))
+        {
+            throw new ArgumentException("Los datos del usuario no son válidos.");
+        }
+    }
 }
