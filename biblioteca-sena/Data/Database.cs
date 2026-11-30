@@ -6,7 +6,7 @@ public class Database
     private readonly string _connectionString;
     public Database()
     {
-        string carpeta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BibliotecaCTMA");
+       string carpeta = Directory.GetCurrentDirectory();
         Directory.CreateDirectory(carpeta);
         _connectionString = new SqliteConnectionStringBuilder
         {
