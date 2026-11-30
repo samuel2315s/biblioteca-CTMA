@@ -25,7 +25,7 @@ while (opcion != "0")
 {
     Console.Clear();
 
-    Console.WriteLine("===== SISTEMA DE BIBLIOTECA =====");
+    Console.WriteLine("==== SISTEMA DE BIBLIOTECA ====");
     Console.WriteLine("1. Gestionar libros");
     Console.WriteLine("2. Gestionar usuarios");
     Console.WriteLine("3. Gestionar préstamos");
